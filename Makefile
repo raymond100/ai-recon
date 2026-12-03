@@ -40,7 +40,7 @@ ps:
 	docker compose ps
 
 test:
-	uv run --group dev pytest
+	uv run --group dev --env-file .env pytest -v
 
 lint:
 	uv run --group dev ruff check .
