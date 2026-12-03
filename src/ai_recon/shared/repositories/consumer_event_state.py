@@ -1,14 +1,16 @@
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from uuid import UUID
-from datetime import timedelta
 
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy import case, func, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from ai_recon.shared.models import ConsumerEventState
 
 MAX_ATTEMPTS = 5
+
 
 @dataclass(frozen=True)
 class EventClaim:
@@ -55,20 +57,19 @@ class ConsumerEventStateRepository:
                     "next_attempt_at": None,
                     "updated_at": func.now(),
                 },
-              where=(
-                (
-                    (ConsumerEventState.status == "PROCESSING")
-                    & (ConsumerEventState.lease_expires_at <= func.now())
-                )
-                |
-                (
-                    (ConsumerEventState.status == "PENDING")
-                    & (
-                        (ConsumerEventState.next_attempt_at.is_(None))
-                        | (ConsumerEventState.next_attempt_at <= func.now())
+                where=(
+                    (
+                        (ConsumerEventState.status == "PROCESSING")
+                        & (ConsumerEventState.lease_expires_at <= func.now())
                     )
-                )
-            ),
+                    | (
+                        (ConsumerEventState.status == "PENDING")
+                        & (
+                            (ConsumerEventState.next_attempt_at.is_(None))
+                            | (ConsumerEventState.next_attempt_at <= func.now())
+                        )
+                    )
+                ),
             )
             .returning(
                 ConsumerEventState.event_id,
@@ -89,7 +90,6 @@ class ConsumerEventStateRepository:
             claim_version=row.claim_version,
         )
 
-
     def complete_event(
         self,
         event_id: UUID,
@@ -105,7 +105,7 @@ class ConsumerEventStateRepository:
                 ConsumerEventState.status == "PROCESSING",
                 ConsumerEventState.locked_by == worker_id,
                 ConsumerEventState.claim_version == claim_version,
-                ConsumerEventState.lease_expires_at > func.now()
+                ConsumerEventState.lease_expires_at > func.now(),
             )
             .values(
                 status="COMPLETED",
@@ -118,7 +118,6 @@ class ConsumerEventStateRepository:
         result = self.session.execute(statement)
 
         return result.scalar_one_or_none() is not None
-    
 
     def fail_event(
         self,
@@ -128,6 +127,9 @@ class ConsumerEventStateRepository:
         claim_version: int,
         retry_delay: timedelta | None = None,
     ) -> bool:
+        status_value: str | ColumnElement[str]
+        next_attempt_value: datetime | None | ColumnElement[datetime | None]
+
         if retry_delay is None:
             status_value = "FAILED"
             next_attempt_value = None
@@ -171,6 +173,3 @@ class ConsumerEventStateRepository:
         result = self.session.execute(statement)
 
         return result.scalar_one_or_none() is not None
-
-
-

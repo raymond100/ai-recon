@@ -1,4 +1,3 @@
-
 from uuid import uuid4
 
 import pytest
@@ -30,13 +29,11 @@ def test_document_uploaded_event_creation() -> None:
 
 def test_invalid_payload_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        DocumentUploadedEvent(
-            tenant_id=uuid4(),
-            correlation_id=uuid4(),
-            payload={
+        DocumentUploadedPayload.model_validate(
+            {
                 "document_id": "not-a-uuid",
                 "filename": "invoice.pdf",
-            },
+            }
         )
 
 
@@ -50,8 +47,6 @@ def test_event_serialization_round_trip() -> None:
         ),
     )
 
-    restored = DocumentUploadedEvent.model_validate_json(
-        event.model_dump_json()
-    )
+    restored = DocumentUploadedEvent.model_validate_json(event.model_dump_json())
 
     assert restored == event

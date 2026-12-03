@@ -17,9 +17,7 @@ class EventEnvelope[PayloadT: BaseModel](BaseModel):
     correlation_id: UUID
     causation_id: UUID | None = None
 
-    occurred_at: datetime = Field(
-        default_factory=lambda: datetime.now(UTC)
-    )
+    occurred_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     tenant_id: UUID
     payload: PayloadT

@@ -1,16 +1,13 @@
-from uuid import uuid4
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from uuid import uuid4
 
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session, sessionmaker
 
 from ai_recon.shared.models.consumer_event_state import ConsumerEventState
 from ai_recon.shared.repositories import ConsumerEventStateRepository
-
-from concurrent.futures import ThreadPoolExecutor
-
-from threading import Barrier
-
-from sqlalchemy import select, update
 
 
 def test_first_worker_claims_event(
@@ -87,7 +84,6 @@ def test_different_consumer_can_claim_same_event(
         assert audit_claim is not None
 
 
-
 def test_concurrent_workers_only_one_claims_event(
     db_session_factory: sessionmaker[Session],
 ) -> None:
@@ -121,7 +117,6 @@ def test_concurrent_workers_only_one_claims_event(
     assert sorted(results) == [False, True]
 
 
-
 def test_worker_can_complete_own_event(
     db_session_factory: sessionmaker[Session],
 ) -> None:
@@ -141,7 +136,7 @@ def test_worker_can_complete_own_event(
             event_id=event_id,
             consumer_name="extraction-worker",
             worker_id="worker-1",
-            claim_version=claimed.claim_version
+            claim_version=claimed.claim_version,
         )
 
         assert completed is True
@@ -159,7 +154,6 @@ def test_worker_can_complete_own_event(
         assert state.lease_expires_at is None
 
 
-
 def test_worker_cannot_complete_another_workers_event(
     db_session_factory: sessionmaker[Session],
 ) -> None:
@@ -174,15 +168,16 @@ def test_worker_cannot_complete_another_workers_event(
             worker_id="worker-1",
         )
 
+        assert claimed is not None
+
         completed = repository.complete_event(
             event_id=event_id,
             consumer_name="extraction-worker",
             worker_id="worker-2",
-            claim_version=claimed.claim_version
+            claim_version=claimed.claim_version,
         )
 
         assert completed is False
-
 
 
 def test_event_cannot_be_completed_twice(
@@ -199,23 +194,24 @@ def test_event_cannot_be_completed_twice(
             worker_id="worker-1",
         )
 
+        assert claimed is not None
+
         first_completion = repository.complete_event(
             event_id=event_id,
             consumer_name="extraction-worker",
             worker_id="worker-1",
-            claim_version=claimed.claim_version
+            claim_version=claimed.claim_version,
         )
 
         second_completion = repository.complete_event(
             event_id=event_id,
             consumer_name="extraction-worker",
             worker_id="worker-1",
-            claim_version=claimed.claim_version
+            claim_version=claimed.claim_version,
         )
 
         assert first_completion is True
         assert second_completion is False
-
 
 
 def test_worker_can_fail_own_event(
@@ -232,11 +228,13 @@ def test_worker_can_fail_own_event(
             worker_id="worker-1",
         )
 
+        assert claimed is not None
+
         failed = repository.fail_event(
             event_id=event_id,
             consumer_name="extraction-worker",
             worker_id="worker-1",
-            claim_version=claimed.claim_version
+            claim_version=claimed.claim_version,
         )
 
         assert failed is True
@@ -253,7 +251,6 @@ def test_worker_can_fail_own_event(
         assert state.locked_by is None
 
 
-
 def test_worker_cannot_fail_another_workers_event(
     db_session_factory: sessionmaker[Session],
 ) -> None:
@@ -268,15 +265,16 @@ def test_worker_cannot_fail_another_workers_event(
             worker_id="worker-1",
         )
 
+        assert claimed is not None
+
         failed = repository.fail_event(
             event_id=event_id,
             consumer_name="extraction-worker",
             worker_id="worker-2",
-            claim_version=claimed.claim_version
+            claim_version=claimed.claim_version,
         )
 
         assert failed is False
-
 
 
 def test_worker_can_claim_event_after_lease_expires(
@@ -315,9 +313,7 @@ def test_worker_can_claim_event_after_lease_expires(
                 ConsumerEventState.event_id == event_id,
                 ConsumerEventState.consumer_name == "extraction-worker",
             )
-            .values(
-                lease_expires_at=datetime.now(UTC) - timedelta(minutes=1)
-            )
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(minutes=1))
         )
 
     with db_session_factory.begin() as session:
@@ -360,9 +356,7 @@ def test_stale_worker_cannot_complete_event_after_takeover(
                 ConsumerEventState.event_id == event_id,
                 ConsumerEventState.consumer_name == "extraction-worker",
             )
-            .values(
-                lease_expires_at=datetime.now(UTC) - timedelta(minutes=1)
-            )
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(minutes=1))
         )
 
     # Worker B takes over with version 2.
@@ -418,9 +412,7 @@ def test_worker_cannot_complete_event_after_lease_expires(
                 ConsumerEventState.event_id == event_id,
                 ConsumerEventState.consumer_name == "extraction-worker",
             )
-            .values(
-                lease_expires_at=datetime.now(UTC) - timedelta(minutes=1)
-            )
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(minutes=1))
         )
 
     # 3. Nobody takes over.
@@ -466,9 +458,7 @@ def test_worker_cannot_fail_event_after_lease_expires(
                 ConsumerEventState.event_id == event_id,
                 ConsumerEventState.consumer_name == "extraction-worker",
             )
-            .values(
-                lease_expires_at=datetime.now(UTC) - timedelta(minutes=1)
-            )
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(minutes=1))
         )
 
     # 3. Worker A tries to fail the event using its old ownership.
@@ -479,7 +469,7 @@ def test_worker_cannot_fail_event_after_lease_expires(
             event_id=event_id,
             consumer_name=claim.consumer_name,
             worker_id=claim.worker_id,
-            claim_version=claim.claim_version
+            claim_version=claim.claim_version,
         )
 
         assert failed is False
@@ -508,9 +498,7 @@ def test_stale_worker_cannot_fail_event_after_takeover(
                 ConsumerEventState.event_id == event_id,
                 ConsumerEventState.consumer_name == "extraction-worker",
             )
-            .values(
-                lease_expires_at=datetime.now(UTC) - timedelta(minutes=1)
-            )
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(minutes=1))
         )
 
     # Worker B takes over with version 2.
@@ -535,7 +523,6 @@ def test_stale_worker_cannot_fail_event_after_takeover(
         )
 
         assert failed is False
-
 
 
 def test_worker_cannot_claim_event_before_retry_time(
@@ -564,8 +551,7 @@ def test_worker_cannot_claim_event_before_retry_time(
             worker_id="worker-1",
         )
 
-        assert claim is None        
-
+        assert claim is None
 
 
 def test_worker_can_claim_event_after_retry_time(
@@ -594,7 +580,6 @@ def test_worker_can_claim_event_after_retry_time(
         )
 
         assert claim is not None
-
 
 
 def test_worker_can_schedule_retry_after_transient_failure(
@@ -632,8 +617,6 @@ def test_worker_can_schedule_retry_after_transient_failure(
         assert state.next_attempt_at is not None
         assert state.locked_by is None
         assert state.lease_expires_at is None
-
-
 
 
 def test_event_becomes_failed_after_max_attempts(
